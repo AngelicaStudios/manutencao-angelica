@@ -616,19 +616,28 @@ let limpSemana  = null; // { data_inicio, data_fim, quarta, sexta } — semana c
 
 // Dias da faxina: QUARTA e SEXTA desde 18/10/2026 (eram terça e sexta).
 const LIMP_DAY_MAP = {SEGUNDA:1,TERCA:2,QUARTA:3,QUINTA:4,SEXTA:5,SABADO:6,DOMINGO:0};
-function limpProximaData(dayKey) {
+// semPassado: para Studio com higienização de SAÍDA. A data da semana configurada
+// pode já ter passado (a semana nova ainda não foi criada), e higienização com dia
+// passado o servidor dá como feita: o Sincronizar tira o Studio vago da lista.
+// Assim sumiram 302, 312 e 313 em 10/12/2026 (Quarta → 09/12). Nesse caso vale
+// o próximo dia a partir de HOJE (hoje incluído).
+function limpProximaData(dayKey, semPassado) {
+  const hoje = new Date();
+  const hojeISO = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' +
+                  String(hoje.getDate()).padStart(2, '0');
   // Se houver uma semana configurada (Criar Semana), usa a data fixada nela.
   if (limpSemana) {
-    if (dayKey === 'QUARTA' && limpSemana.quarta) return limpSemana.quarta;
-    if (dayKey === 'TERCA' && limpSemana.terca) return limpSemana.terca;
-    if (dayKey === 'SEXTA' && limpSemana.sexta) return limpSemana.sexta;
+    let fixa = null;
+    if (dayKey === 'QUARTA' && limpSemana.quarta) fixa = limpSemana.quarta;
+    if (dayKey === 'TERCA' && limpSemana.terca) fixa = limpSemana.terca;
+    if (dayKey === 'SEXTA' && limpSemana.sexta) fixa = limpSemana.sexta;
+    if (fixa && !(semPassado && fixa < hojeISO)) return fixa;
   }
   const target = LIMP_DAY_MAP[dayKey];
   if (target === undefined) return null;
-  const hoje = new Date();
   const diff = (target - hoje.getDay() + 7) % 7;
   const d = new Date(hoje);
-  d.setDate(hoje.getDate() + (diff === 0 ? 7 : diff));
+  d.setDate(hoje.getDate() + (diff === 0 && !semPassado ? 7 : diff));
   const mm  = String(d.getMonth() + 1).padStart(2, '0');
   const dd2 = String(d.getDate()).padStart(2, '0');
   return d.getFullYear() + '-' + mm + '-' + dd2;
@@ -1027,7 +1036,7 @@ function limpRender() {
     // desktop a linha e unica, e sem ele o executor e a observacao dessas
     // linhas comecariam mais a esquerda que os das linhas com data.
     const dateHtml = dayKey
-      ? '<input class="limp-date-input" type="date" value="' + esc(r.diaISO || limpProximaData(dayKey) || '') + '"' +
+      ? '<input class="limp-date-input" type="date" value="' + esc(r.diaISO || limpProximaData(dayKey, !!r.higienizacao) || '') + '"' +
         ' onchange="limpSaveDia(\'' + esc(aptoKey) + '\',this.value)" />'
       : '<span class="limp-date-vazio" aria-hidden="true"></span>';
     return '<div class="limp-card ' + info.cardCls + '">' +
@@ -1056,7 +1065,7 @@ function limpRender() {
 
 async function limpSaveStatus(apto, status) {
   const row = limpData.find(r => r.apto === apto);
-  const diaDate = (status in LIMP_DAY_MAP) ? limpProximaData(status) : null;
+  const diaDate = (status in LIMP_DAY_MAP) ? limpProximaData(status, !!(row && row.higienizacao)) : null;
   if (row) { row.status = status.toLowerCase(); row.diaISO = diaDate || ''; }
   limpRender();
   try {
